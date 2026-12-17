@@ -5,25 +5,27 @@ A text shaper for [gpdf](https://github.com/gpdf-dev/gpdf), built on
 HarfBuzz port with the Unicode Bidi Algorithm). No cgo.
 
 gpdf maps each character to one glyph and draws left to right. That is not
-enough for Arabic, Hebrew or the Indic scripts. This module adds:
+enough for Arabic, Hebrew or the Indic scripts. This module implements gpdf's
+`font.Shaper` interface:
 
-- contextual forms and ligatures (joined Arabic letters, lam-alef, `fi`);
-- mark positioning (tashkeel) and kerning;
-- bidirectional reordering, including numbers and Latin inside Arabic;
-- font fallback across the faces gpdf passes in.
+- `BidiLevels`: embedding levels with the Unicode Bidi Algorithm, so
+  numbers and Latin inside Arabic are ordered correctly;
+- `Shape`: contextual forms and ligatures (joined Arabic letters, lam-alef,
+  `fi`), mark positioning (tashkeel), kerning and bracket mirroring.
+
+Line breaking, font fallback and the visual reordering of runs are done by
+gpdf.
 
 ## Status
 
-**Experimental.** The shaping hook is not in a gpdf release yet. It is
-being designed in [gpdf#55](https://github.com/gpdf-dev/gpdf/issues/55), and
-the API will change. Until it lands, this module builds against the
-reference branch from [gpdf#60](https://github.com/gpdf-dev/gpdf/pull/60).
-
-Go applies `replace` directives only from the main module, so to try it you
-need the same line in your own `go.mod`:
+**Experimental.** The `font.Shaper` interface was agreed in
+[gpdf#55](https://github.com/gpdf-dev/gpdf/issues/55) and is in review in
+[gpdf#64](https://github.com/gpdf-dev/gpdf/pull/64). Until it is released,
+this module builds against the head of that pull request, so your own
+`go.mod` needs the same version:
 
 ```
-replace github.com/gpdf-dev/gpdf => github.com/AhmedSafwat1/gpdf v0.0.0-20261119164738-af55c71ea483
+go get github.com/gpdf-dev/gpdf@3ac5b959eeeefa8ddd3b57050e8868794d9cfb59
 ```
 
 ## Usage
@@ -53,14 +55,8 @@ Create one `Shaper` and share it between documents and goroutines. It caches
 parsed fonts by content, so loading the font file again for each document
 does not parse it again.
 
-`font.Shaper` has no error return. A font that go-text cannot parse is
-skipped, and its text falls to the next face. To hear about it:
-
-```go
-gpdfshaper.New(gpdfshaper.WithErrorHandler(func(key string, err error) {
-    log.Printf("font %s: %v", key, err)
-}))
-```
+A font that go-text cannot parse makes `Shape` return an error, and gpdf's
+`Generate` fails with it instead of dropping the text.
 
 A complete Arabic invoice is in [examples/invoice](examples/invoice):
 
@@ -72,20 +68,21 @@ go run ./examples/invoice
 
 ## Behaviour
 
-- **Direction.** `template.RTL()` and `template.Direction(...)` set the base
-  direction of a line. With the default (auto), the first letter decides; a
-  line with no letter is left to right.
+- **Direction.** `template.RTL()` and `template.Direction(...)` set the
+  direction of a paragraph. With the default (auto), the first letter
+  decides; a paragraph with no letter is left to right.
 - **Reordering** follows the Unicode Bidi Algorithm. Some results surprise
   at first: `(15%)` in an Arabic line is drawn `(%15)`, as browsers do.
-- **Fallback.** Each character uses the first face that has a glyph for it.
-  A character no face covers is drawn with the `.notdef` glyph of the first
-  face.
+- **Context.** `Shape` gets the whole paragraph, so a letter keeps its
+  joined form when only part of a word is in another style.
+- **Mixed scripts.** A run with several scripts (Arabic and Hebrew, Latin
+  and Greek) is split by script inside `Shape`.
 - **Units.** Advances and offsets are returned in font design units.
 
 ## Limits
 
 - Only horizontal text.
-- No font features, language or script options yet.
+- No font features yet. `ShapeRun.Language` is passed to HarfBuzz.
 - Font collections (`.ttc`) are not supported; gpdf takes single TrueType
   files.
 - Line breaking belongs to gpdf, not to this module.
